@@ -10,12 +10,18 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from .auth import BusWhereAuth
 from .const import (
+    CONF_CREATE_STOP_ZONES,
     CONF_ORG,
+    CONF_PASSWORD_SECRET,
     CONF_ROUTE_ID,
+    CONF_ROUTE_PATH,
     CONF_SCAN_INTERVAL,
     CONF_STOP_NAMES,
+    CONF_USERNAME,
     CONF_ZONE_RADIUS,
+    DEFAULT_CREATE_STOP_ZONES,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_ZONE_RADIUS,
     DOMAIN,
@@ -38,12 +44,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     route_id = entry.data[CONF_ROUTE_ID]
     scan_interval = entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
 
-    coordinator = BusWhereCoordinator(hass, org, route_id, scan_interval)
+    # Optional authentication: public shuttle routes need none; a school route
+    # behind a parent login carries a username + a reference to a secrets.yaml
+    # key holding the password.
+    auth: BusWhereAuth | None = None
+    username = entry.data.get(CONF_USERNAME)
+    if username:
+        auth = BusWhereAuth(hass, username, entry.data.get(CONF_PASSWORD_SECRET))
+
+    coordinator = BusWhereCoordinator(
+        hass,
+        org,
+        route_id,
+        scan_interval,
+        auth=auth,
+        route_path=entry.data.get(CONF_ROUTE_PATH),
+    )
     await coordinator.async_config_entry_first_refresh()
 
     hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator}
 
-    await _create_stop_zones(hass, entry, coordinator)
+    # Stop zones are opt-in: off by default so the ETA sensors work without
+    # creating active map zones that would affect presence detection.
+    if entry.options.get(CONF_CREATE_STOP_ZONES, DEFAULT_CREATE_STOP_ZONES):
+        await _create_stop_zones(hass, entry, coordinator)
+    else:
+        # Clean up any stop zones left from a previous run with zones enabled.
+        await _remove_route_zones(hass, entry.data[CONF_ROUTE_ID])
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -60,7 +87,9 @@ async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id, None)
+        data = hass.data[DOMAIN].pop(entry.entry_id, None)
+        if data and (coordinator := data.get("coordinator")):
+            await coordinator.async_shutdown()
     return unload_ok
 
 
@@ -122,7 +151,9 @@ async def _create_stop_zones(
             "longitude": stop["lon"],
             "radius": float(zone_radius),
             "icon": "mdi:bus-stop",
-            "passive": False,
+            # Passive: show the stop on the map but keep it out of presence
+            # detection, so a nearby stop can't flip a phone's zone.
+            "passive": True,
         }
         desired[slug_name] = (zone_data, display_name)
 

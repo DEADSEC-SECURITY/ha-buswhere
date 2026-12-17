@@ -3,10 +3,24 @@
     "step": {
       "user": {
         "title": "BusWhere Shuttle Tracker",
-        "description": "Enter the BusWhere route URL from your browser.\n\nExample: https://buswhere.com/theory/routes/theory_shuttle",
+        "description": "Enter the route URL from your browser's address bar.\n\nSchool route (parent login): https://buswhere.com/map/12345\nPublic shuttle: https://buswhere.com/theory/routes/theory_shuttle\n\nFor a school route, also enter your buswhere login email and the name of a key in secrets.yaml that holds your password.",
         "data": {
           "route_url": "Route URL",
-          "scan_interval": "Update interval (seconds)"
+          "scan_interval": "Update interval (seconds)",
+          "username": "Login email (optional)",
+          "password_secret": "secrets.yaml key for the password (optional)"
+        },
+        "data_description": {
+          "username": "The email you use to sign in at buswhere.com. Leave blank for public routes.",
+          "password_secret": "Add a line like 'buswhere_password: your-password' to secrets.yaml, then put the key name (buswhere_password) here. The password itself is never stored by this integration."
+        }
+      },
+      "reauth_confirm": {
+        "title": "BusWhere sign-in needed",
+        "description": "BusWhere rejected the saved sign-in for this route. Confirm your login email and the secrets.yaml key holding your password (update the password in secrets.yaml first if it changed).",
+        "data": {
+          "username": "Login email",
+          "password_secret": "secrets.yaml key for the password"
         }
       },
       "stops": {
@@ -17,18 +31,23 @@
     "error": {
       "invalid_url": "Invalid URL format. Expected: https://buswhere.com/{org}/routes/{route_id}",
       "cannot_connect": "Could not connect to BusWhere. Check the URL and try again.",
-      "no_data": "No shuttle data found at this URL."
+      "no_data": "No shuttle data found at this URL.",
+      "secret_required": "A login email was given, so a secrets.yaml key for the password is required.",
+      "invalid_auth": "BusWhere rejected the email/password. Check the email and the value stored in secrets.yaml.",
+      "missing_secret": "Could not read that key from secrets.yaml. Check the key name and that secrets.yaml contains it."
     },
     "abort": {
-      "already_configured": "This route is already configured."
+      "already_configured": "This route is already configured.",
+      "reauth_successful": "BusWhere sign-in updated."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "BusWhere Settings",
-        "description": "Configure zone radius and stop names.\n\n{stop_info}",
+        "description": "Stop map-zones are off by default (they would affect presence detection). Turn them on only if you want each stop shown as a place on the map; they are created as passive zones.\n\n{stop_info}",
         "data": {
+          "create_stop_zones": "Create a map zone for each stop",
           "zone_radius": "Stop zone radius (meters)"
         }
       }
